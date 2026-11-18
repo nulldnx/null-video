@@ -1,16 +1,18 @@
 package com.nulldnx.video.ui
 
-import android.app.AlertDialog
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.PlaybackParams
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
+import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.View
 import android.view.WindowInsets
@@ -18,7 +20,6 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.SeekBar
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.nulldnx.video.R
 import com.nulldnx.video.databinding.ActivityPlayerBinding
@@ -26,10 +27,7 @@ import com.nulldnx.video.model.SubtitleItem
 import com.nulldnx.video.player.PlayerGestureCallback
 import com.nulldnx.video.player.PlayerTouchHandler
 import com.nulldnx.video.player.ResizeMode
-import com.nulldnx.video.util.SrtParser
 import com.nulldnx.video.util.TimeUtils
-import java.io.InputStream
-import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 
@@ -51,31 +49,25 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
     private var currentVolume = 0
     private var maxVolume = 1
 
-    private var externalSubtitles: List<SubtitleItem>? = null
     private var isSurfaceCreated = false
 
     private val autoHideRunnable = Runnable {
         hideControls()
     }
 
+    private val autoHideUnlockRunnable = Runnable {
+        binding.btnUnlock.visibility = View.GONE
+    }
+
     private val progressUpdateRunnable = object : Runnable {
         override fun run() {
             updateProgress()
-            updateSubtitles()
             handler.postDelayed(this, 250)
         }
     }
 
     private val hideHudRunnable = Runnable {
         binding.gestureHud.visibility = View.GONE
-    }
-
-    private val selectSubtitleLauncher = registerForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            loadExternalSubtitle(uri)
-        }
     }
 
     companion object {
@@ -105,7 +97,6 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
         maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         currentVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
 
-        // Read system brightness or default to 0.5f
         currentBrightness = window.attributes.screenBrightness.let {
             if (it < 0f) 0.5f else it
         }
@@ -167,6 +158,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
     }
 
     private fun setupViews() {
+        binding.surfaceView.setResizeMode(ResizeMode.FIT)
         binding.surfaceView.holder.addCallback(this)
         binding.playerRoot.setOnTouchListener(PlayerTouchHandler(this, this))
         showControls()
@@ -177,15 +169,9 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
             togglePlayPause()
         }
 
-        binding.btnRewind10.setOnClickListener {
-            seekDelta(-10_000)
-            showControls()
-        }
-
-        binding.btnForward10.setOnClickListener {
-            seekDelta(10_000)
-            showControls()
-        }
+        // Long press to speed up 1.5x / single click to seek 10s
+        setupHoldToSpeedListener(binding.btnRewind10, isForward = false)
+        setupHoldToSpeedListener(binding.btnForward10, isForward = true)
 
         binding.btnLock.setOnClickListener {
             lockControls()
@@ -193,15 +179,6 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
 
         binding.btnUnlock.setOnClickListener {
             unlockControls()
-        }
-
-        binding.btnAspectRatio.setOnClickListener {
-            cycleAspectRatio()
-            showControls()
-        }
-
-        binding.btnSubtitles.setOnClickListener {
-            showSubtitlesMenu()
         }
 
         binding.seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -224,6 +201,58 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
                 scheduleAutoHide()
             }
         })
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupHoldToSpeedListener(button: View, isForward: Boolean) {
+        var isHolding = false
+        val holdThresholdMs = 350L
+
+        val speedUpRunnable = Runnable {
+            isHolding = true
+            setPlaybackSpeed(1.5f)
+            val icon = if (isForward) R.drawable.ic_forward_10 else R.drawable.ic_replay_10
+            showGestureHud(icon, "1.5x", null)
+        }
+
+        button.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    isHolding = false
+                    handler.postDelayed(speedUpRunnable, holdThresholdMs)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(speedUpRunnable)
+                    if (isHolding) {
+                        setPlaybackSpeed(1.0f)
+                        hideGestureHudNow()
+                        isHolding = false
+                    } else {
+                        // Quick tap: jump 10 seconds
+                        val delta = if (isForward) 10_000L else -10_000L
+                        seekDelta(delta)
+                        showControls()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun setPlaybackSpeed(speed: Float) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                mediaPlayer?.let { mp ->
+                    val params = mp.playbackParams
+                    params.speed = speed
+                    mp.playbackParams = params
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
     }
 
     private fun hideSystemBars() {
@@ -357,23 +386,6 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
         }
     }
 
-    private fun updateSubtitles() {
-        val subs = externalSubtitles ?: return
-        val mp = mediaPlayer ?: return
-        val currentMs = mp.currentPosition.toLong()
-
-        val matchingCue = subs.firstOrNull { cue ->
-            currentMs in cue.startTimeMs..cue.endTimeMs
-        }
-
-        if (matchingCue != null && matchingCue.text.isNotEmpty()) {
-            binding.tvSubtitles.text = matchingCue.text
-            binding.tvSubtitles.visibility = View.VISIBLE
-        } else {
-            binding.tvSubtitles.visibility = View.GONE
-        }
-    }
-
     private fun showControls() {
         if (isLocked) return
         handler.removeCallbacks(autoHideRunnable)
@@ -391,15 +403,11 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
     }
 
     private fun toggleControls() {
-        if (isLocked) {
-            // If locked, single tap shows/hides the unlock padlock button
-            binding.btnUnlock.visibility = if (binding.btnUnlock.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        if (isLocked) return
+        if (binding.controlsOverlay.visibility == View.VISIBLE) {
+            hideControls()
         } else {
-            if (binding.controlsOverlay.visibility == View.VISIBLE) {
-                hideControls()
-            } else {
-                showControls()
-            }
+            showControls()
         }
     }
 
@@ -411,90 +419,59 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
     private fun lockControls() {
         isLocked = true
         binding.controlsOverlay.visibility = View.GONE
-        binding.btnUnlock.visibility = View.VISIBLE
-        Toast.makeText(this, R.string.controls_locked, Toast.LENGTH_SHORT).show()
+        binding.btnUnlock.visibility = View.GONE
+        showGestureHud(R.drawable.ic_lock_closed, getString(R.string.controls_locked), null)
         hideSystemBars()
     }
 
     private fun unlockControls() {
         isLocked = false
+        handler.removeCallbacks(autoHideUnlockRunnable)
         binding.btnUnlock.visibility = View.GONE
         showControls()
-        Toast.makeText(this, R.string.controls_unlocked, Toast.LENGTH_SHORT).show()
+        showGestureHud(R.drawable.ic_lock_open, getString(R.string.controls_unlocked), null)
     }
 
-    private fun cycleAspectRatio() {
-        val current = binding.surfaceView.getResizeMode()
-        val (next, msgRes) = when (current) {
-            ResizeMode.FIT -> ResizeMode.CROP to R.string.aspect_crop
-            ResizeMode.CROP -> ResizeMode.ORIGINAL to R.string.aspect_original
-            ResizeMode.ORIGINAL -> ResizeMode.FIT to R.string.aspect_fit
-        }
-        binding.surfaceView.setResizeMode(next)
-        showGestureHud(R.drawable.ic_aspect_ratio, getString(msgRes), null)
-    }
-
-    private fun showSubtitlesMenu() {
-        val options = mutableListOf<String>()
-        options.add(getString(R.string.subtitles_none))
-        options.add(getString(R.string.subtitles_load_external))
-
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(R.string.menu_subtitles)
-            .setItems(options.toTypedArray()) { _, which ->
-                when (which) {
-                    0 -> {
-                        externalSubtitles = null
-                        binding.tvSubtitles.visibility = View.GONE
-                        Toast.makeText(this, R.string.subtitles_none, Toast.LENGTH_SHORT).show()
-                    }
-                    1 -> {
-                        selectSubtitleLauncher.launch("*/*")
-                    }
-                }
-            }
-            .create()
-
-        dialog.show()
-    }
-
-    private fun loadExternalSubtitle(uri: Uri) {
-        try {
-            contentResolver.openInputStream(uri)?.use { stream: InputStream ->
-                val items = SrtParser.parse(stream)
-                externalSubtitles = items
-                Toast.makeText(
-                    this,
-                    "${getString(R.string.subtitles_loaded)} (${items.size} líneas)",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            Toast.makeText(this, R.string.subtitles_load_error, Toast.LENGTH_SHORT).show()
-        }
+    private fun showUnlockPadlockTemporary() {
+        handler.removeCallbacks(autoHideUnlockRunnable)
+        binding.btnUnlock.visibility = View.VISIBLE
+        // Auto-hide the padlock after 3 seconds if not tapped
+        handler.postDelayed(autoHideUnlockRunnable, 3000L)
     }
 
     // --- Gesture Callback Implementations ---
 
     override fun onSingleTap() {
+        if (isLocked) {
+            // In locked mode, single tap doesn't show controls
+            return
+        }
         toggleControls()
     }
 
     override fun onDoubleTapLeft() {
-        if (isLocked) return
+        if (isLocked) {
+            showUnlockPadlockTemporary()
+            return
+        }
         seekDelta(-10_000)
         showGestureHud(R.drawable.ic_replay_10, "-10s", null)
     }
 
     override fun onDoubleTapRight() {
-        if (isLocked) return
+        if (isLocked) {
+            showUnlockPadlockTemporary()
+            return
+        }
         seekDelta(10_000)
         showGestureHud(R.drawable.ic_forward_10, "+10s", null)
     }
 
     override fun onDoubleTapCenter() {
-        if (isLocked) return
+        if (isLocked) {
+            showUnlockPadlockTemporary()
+            return
+        }
         togglePlayPause()
     }
 
@@ -560,5 +537,10 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
         }
 
         binding.gestureHud.visibility = View.VISIBLE
+    }
+
+    private fun hideGestureHudNow() {
+        handler.removeCallbacks(hideHudRunnable)
+        binding.gestureHud.visibility = View.GONE
     }
 }

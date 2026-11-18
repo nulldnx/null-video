@@ -7,7 +7,7 @@
     android:layout_height="match_parent"
     android:background="@color/black">
 
-    <!-- Video Surface -->
+    <!-- Video Surface (Always maintaining aspect ratio - FIT) -->
     <com.nulldnx.video.player.ResizableSurfaceView
         android:id="@+id/surfaceView"
         android:layout_width="match_parent"
@@ -34,10 +34,9 @@
         android:textColor="@color/white"
         android:textSize="16sp"
         android:visibility="gone"
-        tools:text="Ejemplo de subtítulo en pantalla"
-        tools:visibility="visible" />
+        tools:text="Ejemplo de subtítulo en pantalla" />
 
-    <!-- Gesture HUD (Brightness, Volume, Seek Indicator) -->
+    <!-- Gesture HUD (Speed, Brightness, Volume, Seek Indicator) -->
     <LinearLayout
         android:id="@+id/gestureHud"
         android:layout_width="wrap_content"
@@ -67,7 +66,7 @@
             android:textColor="@color/white"
             android:textSize="16sp"
             android:textStyle="bold"
-            tools:text="80%" />
+            tools:text="1.5x" />
 
         <ProgressBar
             android:id="@+id/pbGestureProgress"
@@ -77,7 +76,8 @@
             android:layout_marginTop="8dp"
             android:max="100"
             android:progress="80"
-            android:progressDrawable="@drawable/seekbar_progress" />
+            android:progressDrawable="@drawable/seekbar_progress"
+            android:visibility="gone" />
     </LinearLayout>
 
     <!-- Controls Overlay -->
@@ -88,7 +88,7 @@
         android:background="#40000000"
         android:fitsSystemWindows="true">
 
-        <!-- Top Bar -->
+        <!-- Top Bar (Clean Title only) -->
         <LinearLayout
             android:id="@+id/topBar"
             android:layout_width="match_parent"
@@ -96,32 +96,19 @@
             android:layout_alignParentTop="true"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp">
+            android:paddingHorizontal="20dp"
+            android:paddingVertical="14dp">
 
             <TextView
                 android:id="@+id/tvVideoTitle"
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textColor="@color/white"
                 android:textSize="16sp"
                 android:textStyle="bold"
                 tools:text="Nombre_del_video_largo_de_prueba.mp4" />
-
-            <ImageView
-                android:id="@+id/btnSubtitles"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:background="@drawable/bg_control_button"
-                android:clickable="true"
-                android:focusable="true"
-                android:padding="8dp"
-                android:src="@drawable/ic_more_vert"
-                app:tint="@color/white"
-                tools:ignore="ContentDescription" />
         </LinearLayout>
 
         <!-- Center Controls: Rewind, Play/Pause, Forward -->
@@ -135,12 +122,12 @@
 
             <ImageView
                 android:id="@+id/btnRewind10"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
                 android:background="@drawable/bg_control_button"
                 android:clickable="true"
                 android:focusable="true"
-                android:padding="6dp"
+                android:padding="8dp"
                 android:src="@drawable/ic_replay_10"
                 app:tint="@color/white"
                 tools:ignore="ContentDescription" />
@@ -160,12 +147,12 @@
 
             <ImageView
                 android:id="@+id/btnForward10"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
                 android:background="@drawable/bg_control_button"
                 android:clickable="true"
                 android:focusable="true"
-                android:padding="6dp"
+                android:padding="8dp"
                 android:src="@drawable/ic_forward_10"
                 app:tint="@color/white"
                 tools:ignore="ContentDescription" />
@@ -218,7 +205,7 @@
                     tools:text="0:29" />
             </LinearLayout>
 
-            <!-- Bottom Corner Tools (Lock & Aspect Ratio) -->
+            <!-- Bottom Left Lock Button -->
             <RelativeLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -237,40 +224,26 @@
                     android:src="@drawable/ic_lock_closed"
                     app:tint="@color/white"
                     tools:ignore="ContentDescription" />
-
-                <ImageView
-                    android:id="@+id/btnAspectRatio"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:layout_alignParentEnd="true"
-                    android:background="@drawable/bg_control_button"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:padding="6dp"
-                    android:src="@drawable/ic_aspect_ratio"
-                    app:tint="@color/white"
-                    tools:ignore="ContentDescription" />
             </RelativeLayout>
         </LinearLayout>
     </RelativeLayout>
 
-    <!-- Floating Unlock Button (Visible only when controls are locked) -->
+    <!-- Floating Unlock Padlock Button (Appears ONLY on double tap when locked) -->
     <ImageView
         android:id="@+id/btnUnlock"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_gravity="bottom|start"
         android:layout_marginStart="16dp"
         android:layout_marginBottom="24dp"
-        android:alpha="0.75"
+        android:alpha="0.85"
         android:background="@drawable/bg_indicator"
         android:clickable="true"
         android:focusable="true"
-        android:padding="10dp"
+        android:padding="11dp"
         android:src="@drawable/ic_lock_closed"
         android:visibility="gone"
         app:tint="@color/white"
-        tools:ignore="ContentDescription"
-        tools:visibility="gone" />
+        tools:ignore="ContentDescription" />
 
 </FrameLayout>
