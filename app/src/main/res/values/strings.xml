@@ -1,23 +1,6 @@
 <resources>
     <string name="app_name">Video</string>
-    <string name="title_videos">Video</string>
-    <string name="no_videos_found">No se encontraron vídeos</string>
-    <string name="permission_required">Se requiere permiso para acceder a los vídeos</string>
-    <string name="grant_permission">Conceder permiso</string>
-
-    <string name="menu_subtitles">Subtítulos</string>
-    <string name="subtitles_none">Desactivados</string>
-    <string name="subtitles_load_external">Cargar archivo (.srt / .vtt)…</string>
-    <string name="subtitles_internal_track">Pista %1$d (%2$s)</string>
-    <string name="subtitles_loaded">Subtítulo cargado</string>
-    <string name="subtitles_load_error">Error al cargar subtítulo</string>
-
-    <string name="aspect_fit">Ajustar a pantalla</string>
-    <string name="aspect_crop">Rellenar pantalla</string>
-    <string name="aspect_original">Tamaño original</string>
-
     <string name="controls_locked">Pantalla bloqueada</string>
     <string name="controls_unlocked">Pantalla desbloqueada</string>
-
     <string name="playback_error">Error al reproducir el vídeo</string>
 </resources>
