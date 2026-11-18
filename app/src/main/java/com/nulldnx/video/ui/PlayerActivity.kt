@@ -9,7 +9,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.OpenableColumns
 import android.view.SurfaceHolder
 import android.view.View
 import android.view.WindowInsets
@@ -124,34 +123,18 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
 
     private fun extractVideoIntent() {
         var uriString = intent.getStringExtra(EXTRA_VIDEO_URI)
-        var title = intent.getStringExtra(EXTRA_VIDEO_TITLE)
 
         if (uriString == null && intent.data != null) {
             val dataUri = intent.data!!
             uriString = dataUri.toString()
-            title = resolveTitleFromUri(dataUri)
         }
 
         if (uriString != null) {
             videoUri = Uri.parse(uriString)
-            binding.tvVideoTitle.text = title ?: videoUri?.lastPathSegment ?: "Video"
         } else {
             Toast.makeText(this, R.string.playback_error, Toast.LENGTH_SHORT).show()
             finish()
         }
-    }
-
-    private fun resolveTitleFromUri(uri: Uri): String {
-        var name = uri.lastPathSegment ?: "Video"
-        try {
-            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (nameIndex >= 0 && cursor.moveToFirst()) {
-                    name = cursor.getString(nameIndex) ?: name
-                }
-            }
-        } catch (_: Exception) {}
-        return name
     }
 
     private fun setupViews() {

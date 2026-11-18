@@ -88,29 +88,6 @@
         android:background="#40000000"
         android:fitsSystemWindows="true">
 
-        <!-- Top Bar (Clean Title only) -->
-        <LinearLayout
-            android:id="@+id/topBar"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_alignParentTop="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="20dp"
-            android:paddingVertical="14dp">
-
-            <TextView
-                android:id="@+id/tvVideoTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="@color/white"
-                android:textSize="16sp"
-                android:textStyle="bold"
-                tools:text="Nombre_del_video_largo_de_prueba.mp4" />
-        </LinearLayout>
-
         <!-- Center Controls: Rewind, Play/Pause, Forward -->
         <LinearLayout
             android:id="@+id/centerControls"
