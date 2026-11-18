@@ -1,18 +1,15 @@
 package com.nulldnx.video.ui
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.media.MediaPlayer
-import android.media.PlaybackParams
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
-import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.View
 import android.view.WindowInsets
@@ -169,9 +166,15 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
             togglePlayPause()
         }
 
-        // Long press to speed up 1.5x / single click to seek 10s
-        setupHoldToSpeedListener(binding.btnRewind10, isForward = false)
-        setupHoldToSpeedListener(binding.btnForward10, isForward = true)
+        binding.btnRewind10.setOnClickListener {
+            seekDelta(-10_000)
+            showControls()
+        }
+
+        binding.btnForward10.setOnClickListener {
+            seekDelta(10_000)
+            showControls()
+        }
 
         binding.btnLock.setOnClickListener {
             lockControls()
@@ -201,58 +204,6 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
                 scheduleAutoHide()
             }
         })
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun setupHoldToSpeedListener(button: View, isForward: Boolean) {
-        var isHolding = false
-        val holdThresholdMs = 350L
-
-        val speedUpRunnable = Runnable {
-            isHolding = true
-            setPlaybackSpeed(1.5f)
-            val icon = if (isForward) R.drawable.ic_forward_10 else R.drawable.ic_replay_10
-            showGestureHud(icon, "1.5x", null)
-        }
-
-        button.setOnTouchListener { _, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    isHolding = false
-                    handler.postDelayed(speedUpRunnable, holdThresholdMs)
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    handler.removeCallbacks(speedUpRunnable)
-                    if (isHolding) {
-                        setPlaybackSpeed(1.0f)
-                        hideGestureHudNow()
-                        isHolding = false
-                    } else {
-                        // Quick tap: jump 10 seconds
-                        val delta = if (isForward) 10_000L else -10_000L
-                        seekDelta(delta)
-                        showControls()
-                    }
-                    true
-                }
-                else -> false
-            }
-        }
-    }
-
-    private fun setPlaybackSpeed(speed: Float) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            try {
-                mediaPlayer?.let { mp ->
-                    val params = mp.playbackParams
-                    params.speed = speed
-                    mp.playbackParams = params
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
     }
 
     private fun hideSystemBars() {
