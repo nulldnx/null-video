@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Video</string>
-    <string name="controls_locked">Pantalla bloqueada</string>
-    <string name="controls_unlocked">Pantalla desbloqueada</string>
-    <string name="playback_error">Error al reproducir el vídeo</string>
+    <string name="controls_locked">Screen locked</string>
+    <string name="controls_unlocked">Screen unlocked</string>
+    <string name="playback_error">Error playing video</string>
 </resources>
