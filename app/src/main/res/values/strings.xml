@@ -3,4 +3,5 @@
     <string name="controls_locked">Screen locked</string>
     <string name="controls_unlocked">Screen unlocked</string>
     <string name="playback_error">Error playing video</string>
+    <string name="speed_toggle_desc">Toggle playback speed</string>
 </resources>

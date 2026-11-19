@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.PlaybackParams
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -23,6 +24,7 @@ import com.nulldnx.video.model.SubtitleItem
 import com.nulldnx.video.player.PlayerGestureCallback
 import com.nulldnx.video.player.PlayerTouchHandler
 import com.nulldnx.video.player.ResizeMode
+import com.nulldnx.video.util.PlaybackSpeed
 import com.nulldnx.video.util.TimeUtils
 import kotlin.math.max
 import kotlin.math.min
@@ -40,6 +42,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
     private var isLocked = false
     private var isUserSeeking = false
     private var videoDuration = 0L
+    private var currentSpeed = PlaybackSpeed.NORMAL_SPEED
 
     private var currentBrightness = 0.5f
     private var currentVolume = 0
@@ -141,12 +144,17 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
         binding.surfaceView.setResizeMode(ResizeMode.FIT)
         binding.surfaceView.holder.addCallback(this)
         binding.playerRoot.setOnTouchListener(PlayerTouchHandler(this, this))
+        updateSpeedButtonText()
         showControls()
     }
 
     private fun setupListeners() {
         binding.btnPlayPause.setOnClickListener {
             togglePlayPause()
+        }
+
+        binding.btnSpeedToggle.setOnClickListener {
+            togglePlaybackSpeed()
         }
 
         binding.btnRewind10.setOnClickListener {
@@ -235,6 +243,9 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
 
                     binding.surfaceView.setVideoSize(mp.videoWidth, mp.videoHeight)
                     startVideo()
+                    if (currentSpeed != PlaybackSpeed.NORMAL_SPEED) {
+                        applyPlaybackSpeed()
+                    }
                     handler.post(progressUpdateRunnable)
                 }
                 setOnVideoSizeChangedListener { _, width, height ->
@@ -476,5 +487,44 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
     private fun hideGestureHudNow() {
         handler.removeCallbacks(hideHudRunnable)
         binding.gestureHud.visibility = View.GONE
+    }
+
+    private fun togglePlaybackSpeed() {
+        currentSpeed = PlaybackSpeed.toggle(currentSpeed)
+        applyPlaybackSpeed()
+        updateSpeedButtonText()
+        showSpeedHud()
+        scheduleAutoHide()
+    }
+
+    private fun applyPlaybackSpeed() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            mediaPlayer?.let { mp ->
+                try {
+                    val wasPlaying = try { mp.isPlaying } catch (_: Exception) { isPlaying }
+                    val params = try {
+                        mp.playbackParams
+                    } catch (_: Exception) {
+                        PlaybackParams()
+                    }
+                    params.speed = currentSpeed
+                    mp.playbackParams = params
+                    if (!wasPlaying) {
+                        try { mp.pause() } catch (_: Exception) {}
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+        }
+    }
+
+    private fun updateSpeedButtonText() {
+        binding.btnSpeedToggle.text = PlaybackSpeed.formatSpeed(currentSpeed)
+    }
+
+    private fun showSpeedHud() {
+        showGestureHud(R.drawable.ic_speed, PlaybackSpeed.formatSpeed(currentSpeed), null)
+        handler.postDelayed(hideHudRunnable, 1000L)
     }
 }
