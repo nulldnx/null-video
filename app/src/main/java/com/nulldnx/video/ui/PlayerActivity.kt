@@ -56,7 +56,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
     private val progressUpdateRunnable = object : Runnable {
         override fun run() {
             updateProgress()
-            handler.postDelayed(this, 250)
+            handler.postDelayed(this, 100)
         }
     }
 
@@ -101,6 +101,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
         super.onNewIntent(intent)
         setIntent(intent)
         savedPositionMs = 0L
+        videoDuration = 0L
         shouldResumePlayback = true
         extractVideoIntent()
         if (isSurfaceCreated) {
@@ -124,6 +125,8 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
         hideSystemBars()
         if (mediaPlayer == null && isSurfaceCreated) {
             initMediaPlayer()
+        } else if (mediaPlayer != null) {
+            startProgressUpdates()
         }
     }
 
@@ -212,7 +215,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
 
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
                 seekBar?.let {
-                    mediaPlayer?.seekTo(it.progress)
+                    seekPlayerTo(it.progress.toLong())
                 }
                 isUserSeeking = false
                 scheduleAutoHide()
@@ -266,7 +269,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
 
                     binding.surfaceView.setVideoSize(mp.videoWidth, mp.videoHeight)
                     if (savedPositionMs > 0L && savedPositionMs < videoDuration) {
-                        mp.seekTo(savedPositionMs.toInt())
+                        seekPlayerTo(savedPositionMs)
                         binding.seekBar.progress = savedPositionMs.toInt()
                         binding.tvCurrentTime.text = TimeUtils.formatMillis(savedPositionMs)
                     }
@@ -280,7 +283,10 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
                     if (currentSpeed != PlaybackSpeed.NORMAL_SPEED) {
                         applyPlaybackSpeed()
                     }
-                    handler.post(progressUpdateRunnable)
+                    startProgressUpdates()
+                }
+                setOnSeekCompleteListener {
+                    updateProgress()
                 }
                 setOnVideoSizeChangedListener { _, width, height ->
                     binding.surfaceView.setVideoSize(width, height)
@@ -289,6 +295,10 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
                     this@PlayerActivity.isPlaying = false
                     savedPositionMs = 0L
                     shouldResumePlayback = false
+                    if (videoDuration > 0L) {
+                        binding.seekBar.progress = videoDuration.toInt()
+                        binding.tvCurrentTime.text = TimeUtils.formatMillis(videoDuration)
+                    }
                     updatePlayPauseButton()
                     showControls()
                 }
@@ -329,7 +339,23 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
             it.start()
             isPlaying = true
             updatePlayPauseButton()
+            startProgressUpdates()
             scheduleAutoHide()
+        }
+    }
+
+    private fun startProgressUpdates() {
+        handler.removeCallbacks(progressUpdateRunnable)
+        handler.post(progressUpdateRunnable)
+    }
+
+    private fun seekPlayerTo(positionMs: Long) {
+        val mp = mediaPlayer ?: return
+        val clamped = max(0L, if (videoDuration > 0L) min(videoDuration, positionMs) else positionMs)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            mp.seekTo(clamped, MediaPlayer.SEEK_CLOSEST)
+        } else {
+            mp.seekTo(clamped.toInt())
         }
     }
 
@@ -360,7 +386,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
     private fun seekDelta(deltaMs: Long) {
         mediaPlayer?.let { mp ->
             val target = max(0L, min(videoDuration, mp.currentPosition + deltaMs))
-            mp.seekTo(target.toInt())
+            seekPlayerTo(target)
             binding.seekBar.progress = target.toInt()
             binding.tvCurrentTime.text = TimeUtils.formatMillis(target)
         }
@@ -368,16 +394,33 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
 
     private fun updateProgress() {
         val mp = mediaPlayer ?: return
-        if (!isUserSeeking && isPlaying) {
-            val current = mp.currentPosition
-            binding.seekBar.progress = current
-            binding.tvCurrentTime.text = TimeUtils.formatMillis(current.toLong())
-        }
+        try {
+            val duration = mp.duration
+            if (duration > 0 && duration.toLong() != videoDuration) {
+                videoDuration = duration.toLong()
+                binding.seekBar.max = duration
+                binding.tvTotalTime.text = TimeUtils.formatMillis(videoDuration)
+            }
+            val actualPlaying = mp.isPlaying
+            if (actualPlaying != isPlaying) {
+                isPlaying = actualPlaying
+                updatePlayPauseButton()
+            }
+            if (!isUserSeeking) {
+                val current = mp.currentPosition
+                if (current >= 0) {
+                    val maxProgress = binding.seekBar.max
+                    binding.seekBar.progress = if (maxProgress > 0) min(current, maxProgress) else current
+                    binding.tvCurrentTime.text = TimeUtils.formatMillis(current.toLong())
+                }
+            }
+        } catch (_: Exception) {}
     }
 
     private fun showControls() {
         if (isLocked) return
         handler.removeCallbacks(autoHideRunnable)
+        updateProgress()
         binding.controlsOverlay.visibility = View.VISIBLE
         hideSystemBars()
         if (isPlaying) {
