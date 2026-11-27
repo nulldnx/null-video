@@ -2,7 +2,6 @@ package com.nulldnx.video.ui
 
 import android.content.Context
 import android.content.Intent
-import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.PlaybackParams
 import android.net.Uri
@@ -20,7 +19,6 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.nulldnx.video.R
 import com.nulldnx.video.databinding.ActivityPlayerBinding
-import com.nulldnx.video.model.SubtitleItem
 import com.nulldnx.video.player.PlayerGestureCallback
 import com.nulldnx.video.player.PlayerTouchHandler
 import com.nulldnx.video.player.ResizeMode
@@ -35,7 +33,6 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
     private var mediaPlayer: MediaPlayer? = null
     private var videoUri: Uri? = null
 
-    private lateinit var audioManager: AudioManager
     private val handler = Handler(Looper.getMainLooper())
 
     private var isPlaying = false
@@ -43,10 +40,8 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
     private var isUserSeeking = false
     private var videoDuration = 0L
     private var currentSpeed = PlaybackSpeed.NORMAL_SPEED
-
-    private var currentBrightness = 0.5f
-    private var currentVolume = 0
-    private var maxVolume = 1
+    private var savedPositionMs = 0L
+    private var shouldResumePlayback = true
 
     private var isSurfaceCreated = false
 
@@ -92,17 +87,36 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
         binding = ActivityPlayerBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        currentVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-
-        currentBrightness = window.attributes.screenBrightness.let {
-            if (it < 0f) 0.5f else it
+        if (savedInstanceState != null) {
+            savedPositionMs = savedInstanceState.getLong("saved_position_ms", 0L)
+            shouldResumePlayback = savedInstanceState.getBoolean("should_resume_playback", true)
         }
 
         extractVideoIntent()
         setupViews()
         setupListeners()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        savedPositionMs = 0L
+        shouldResumePlayback = true
+        extractVideoIntent()
+        if (isSurfaceCreated) {
+            initMediaPlayer()
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        val pos = try {
+            mediaPlayer?.currentPosition?.toLong() ?: savedPositionMs
+        } catch (_: Exception) {
+            savedPositionMs
+        }
+        outState.putLong("saved_position_ms", pos)
+        outState.putBoolean("should_resume_playback", shouldResumePlayback)
     }
 
     override fun onResume() {
@@ -115,6 +129,15 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
 
     override fun onPause() {
         super.onPause()
+        mediaPlayer?.let { mp ->
+            try {
+                val pos = mp.currentPosition.toLong()
+                if (pos > 0L) {
+                    savedPositionMs = pos
+                }
+                shouldResumePlayback = isPlaying
+            } catch (_: Exception) {}
+        }
         pauseVideo()
         handler.removeCallbacksAndMessages(null)
     }
@@ -242,7 +265,18 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
                     binding.seekBar.max = mp.duration
 
                     binding.surfaceView.setVideoSize(mp.videoWidth, mp.videoHeight)
-                    startVideo()
+                    if (savedPositionMs > 0L && savedPositionMs < videoDuration) {
+                        mp.seekTo(savedPositionMs.toInt())
+                        binding.seekBar.progress = savedPositionMs.toInt()
+                        binding.tvCurrentTime.text = TimeUtils.formatMillis(savedPositionMs)
+                    }
+                    if (shouldResumePlayback) {
+                        startVideo()
+                    } else {
+                        this@PlayerActivity.isPlaying = false
+                        updatePlayPauseButton()
+                        showControls()
+                    }
                     if (currentSpeed != PlaybackSpeed.NORMAL_SPEED) {
                         applyPlaybackSpeed()
                     }
@@ -253,6 +287,8 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
                 }
                 setOnCompletionListener {
                     this@PlayerActivity.isPlaying = false
+                    savedPositionMs = 0L
+                    shouldResumePlayback = false
                     updatePlayPauseButton()
                     showControls()
                 }
@@ -270,12 +306,20 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
 
     private fun releaseMediaPlayer() {
         handler.removeCallbacks(progressUpdateRunnable)
-        try {
-            mediaPlayer?.stop()
-        } catch (_: Exception) {}
-        try {
-            mediaPlayer?.release()
-        } catch (_: Exception) {}
+        mediaPlayer?.let { mp ->
+            try {
+                val pos = mp.currentPosition.toLong()
+                if (pos > 0L) {
+                    savedPositionMs = pos
+                }
+            } catch (_: Exception) {}
+            try {
+                mp.stop()
+            } catch (_: Exception) {}
+            try {
+                mp.release()
+            } catch (_: Exception) {}
+        }
         mediaPlayer = null
         isPlaying = false
     }
@@ -366,6 +410,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
         binding.controlsOverlay.visibility = View.GONE
         binding.btnUnlock.visibility = View.GONE
         showGestureHud(R.drawable.ic_lock_closed, getString(R.string.controls_locked), null)
+        handler.postDelayed(hideHudRunnable, 1000L)
         hideSystemBars()
     }
 
@@ -375,98 +420,24 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, PlayerGestur
         binding.btnUnlock.visibility = View.GONE
         showControls()
         showGestureHud(R.drawable.ic_lock_open, getString(R.string.controls_unlocked), null)
-    }
-
-    private fun showUnlockPadlockTemporary() {
-        handler.removeCallbacks(autoHideUnlockRunnable)
-        binding.btnUnlock.visibility = View.VISIBLE
-        // Auto-hide the padlock after 3 seconds if not tapped
-        handler.postDelayed(autoHideUnlockRunnable, 3000L)
+        handler.postDelayed(hideHudRunnable, 1000L)
     }
 
     // --- Gesture Callback Implementations ---
 
     override fun onSingleTap() {
         if (isLocked) {
-            // In locked mode, single tap doesn't show controls
             return
         }
         toggleControls()
     }
 
-    override fun onDoubleTapLeft() {
+    override fun onDoubleTap() {
         if (isLocked) {
-            showUnlockPadlockTemporary()
-            return
+            unlockControls()
+        } else {
+            lockControls()
         }
-        seekDelta(-10_000)
-        showGestureHud(R.drawable.ic_replay_10, "-10s", null)
-    }
-
-    override fun onDoubleTapRight() {
-        if (isLocked) {
-            showUnlockPadlockTemporary()
-            return
-        }
-        seekDelta(10_000)
-        showGestureHud(R.drawable.ic_forward_10, "+10s", null)
-    }
-
-    override fun onDoubleTapCenter() {
-        if (isLocked) {
-            showUnlockPadlockTemporary()
-            return
-        }
-        togglePlayPause()
-    }
-
-    override fun onBrightnessChange(percentDelta: Float) {
-        if (isLocked) return
-        currentBrightness = max(0.01f, min(1.0f, currentBrightness + percentDelta))
-        val layoutParams = window.attributes
-        layoutParams.screenBrightness = currentBrightness
-        window.attributes = layoutParams
-
-        val percent = (currentBrightness * 100).toInt()
-        showGestureHud(R.drawable.ic_brightness, "$percent%", percent)
-    }
-
-    override fun onVolumeChange(percentDelta: Float) {
-        if (isLocked) return
-        val stepDelta = (percentDelta * maxVolume).toInt()
-        if (stepDelta != 0) {
-            currentVolume = max(0, min(maxVolume, currentVolume + stepDelta))
-            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, currentVolume, 0)
-        }
-        val percent = ((currentVolume.toFloat() / maxVolume) * 100).toInt()
-        showGestureHud(R.drawable.ic_volume, "$percent%", percent)
-    }
-
-    private var seekBasePosition = 0L
-
-    override fun onSeekStart() {
-        if (isLocked) return
-        seekBasePosition = mediaPlayer?.currentPosition?.toLong() ?: 0L
-    }
-
-    override fun onSeekChange(deltaMillis: Long) {
-        if (isLocked) return
-        val target = max(0L, min(videoDuration, seekBasePosition + deltaMillis))
-        val deltaSec = (deltaMillis / 1000).toInt()
-        val sign = if (deltaSec >= 0) "+$deltaSec" else "$deltaSec"
-        val text = "$sign s (${TimeUtils.formatMillis(target)})"
-
-        showGestureHud(R.drawable.ic_forward_10, text, null)
-    }
-
-    override fun onSeekEnd() {
-        if (isLocked) return
-        // Keep seek
-    }
-
-    override fun onGestureEnd() {
-        handler.postDelayed(hideHudRunnable, 800)
-        currentVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
     }
 
     private fun showGestureHud(iconRes: Int, text: String, progress: Int?) {
